@@ -45,7 +45,7 @@
 
 namespace fcitx {
 
-static constexpr int COMPACT_PAGE_SIZE = 5;   // 每页候选数: 翻页步进与数字选词范围
+static constexpr int FALLBACK_PAGE_SIZE = 5;   // 每页候选数的回退值
 static constexpr uint64_t ENGINE_RESTART_DELAY_USEC = 200000;
 
 // Display-only segmentation. The original unsegmented buffer is still sent to
@@ -500,6 +500,13 @@ public:
     }
 
 private:
+    // 每页候选数跟随 fcitx5 全局设置"候选词数量"(1-10), 取不到时回退 5。
+    // 翻页步进、面板显示与数字选词都以它为准, 保证每个可见候选都能选中。
+    int pageSize() const {
+        const int n = instance_->globalConfig().defaultPageSize();
+        return (n >= 1 && n <= 10) ? n : FALLBACK_PAGE_SIZE;
+    }
+
     void updateUI(InputContext &ic) {
         auto &panel = ic.inputPanel();
         panel.reset();
@@ -512,7 +519,7 @@ private:
         }
         if (!cands_.empty()) {
             const int start = windowStart_;
-            const int end = std::min<int>(start + COMPACT_PAGE_SIZE, cands_.size());
+            const int end = std::min<int>(start + pageSize(), cands_.size());
             const int pageCount = end - start;
             if (selected_ < start || selected_ >= end) selected_ = start;
             auto cl = std::make_unique<CommonCandidateList>();
@@ -520,7 +527,10 @@ private:
             cl->setPageSize(pageCount);
             for (int index = start; index < end; ++index) {
                 Text candidate;
-                candidate.append(std::to_string(index - start + 1) + " ");
+                // 序号即选词键: 第 10 个显示为 0, 与 fcitx5 的选词习惯一致
+                const int ordinal = index - start;
+                candidate.append(std::string(1, ordinal == 9 ? '0'
+                                        : static_cast<char>('1' + ordinal)) + " ");
                 candidate.append(cands_[index]);
                 // 青简式英文注释：候选词后附浅色小字译文
                 if (const char *g = glossary_.lookup(cands_[index])) {
@@ -764,22 +774,23 @@ void WeTypeEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
             updateUI(*ic);
             requestCandidates(replayBuffer ? buf_ : std::string(1, c));
         }
-        // 方向键: 左右在当前 5 个候选内移动, 上/下 = 上一页/下一页(每页 5 个)
+        // 方向键: 左右在当前页候选内移动, 上/下 = 上一页/下一页
         else if (!buf_.empty() && candidatesCurrent_ && !cands_.empty() &&
                  (sym == FcitxKey_Left || sym == FcitxKey_Right ||
                   sym == FcitxKey_Up || sym == FcitxKey_Down)) {
+            const int page = pageSize();
             if (sym == FcitxKey_Left && selected_ > windowStart_) {
                 --selected_;
             } else if (sym == FcitxKey_Right &&
-                       selected_ + 1 < std::min<int>(windowStart_ + COMPACT_PAGE_SIZE,
-                                                   cands_.size())) {
+                       selected_ + 1 < std::min<int>(windowStart_ + page,
+                                                     cands_.size())) {
                 ++selected_;
             } else if (sym == FcitxKey_Up && windowStart_ > 0) {
-                windowStart_ -= COMPACT_PAGE_SIZE;
+                windowStart_ -= page;
                 selected_ = windowStart_;
             } else if (sym == FcitxKey_Down &&
-                       windowStart_ + COMPACT_PAGE_SIZE < (int)cands_.size()) {
-                windowStart_ += COMPACT_PAGE_SIZE;
+                       windowStart_ + page < (int)cands_.size()) {
+                windowStart_ += page;
                 selected_ = windowStart_;
             } else {
                 return;   // 无处可移动: 保留默认按键行为
@@ -787,23 +798,27 @@ void WeTypeEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
             updateUI(*ic);
             handled = true;
         }
-        // - / = / PgUp / PgDn : 每页 5 个候选前后翻页
+        // - / = / PgUp / PgDn : 按整页翻页。组词状态下这些键只用于翻页,
+        // 即使已到边界也要吞掉, 否则 "-" "=" 会漏进目标文档 (issue #5)。
         else if (sym == FcitxKey_minus || sym == FcitxKey_Page_Up) {
-            if (!buf_.empty() && windowStart_ > 0) {
-                windowStart_ = std::max(0, windowStart_ - COMPACT_PAGE_SIZE);
-                selected_ = windowStart_;
-                updateUI(*ic);
+            if (!buf_.empty()) {
+                if (windowStart_ > 0) {
+                    windowStart_ = std::max(0, windowStart_ - pageSize());
+                    selected_ = windowStart_;
+                    updateUI(*ic);
+                }
                 handled = true;
             }
         }
         else if (sym == FcitxKey_equal || sym == FcitxKey_plus ||
                  sym == FcitxKey_KP_Add || sym == FcitxKey_Page_Down) {
-            // 统一按 5 个一页翻页(紧凑行同样只有 5 个可选序号), 不再展开 20 字网格
-            if (!buf_.empty() && candidatesCurrent_ &&
-                windowStart_ + COMPACT_PAGE_SIZE < (int)cands_.size()) {
-                windowStart_ += COMPACT_PAGE_SIZE;
-                selected_ = windowStart_;
-                updateUI(*ic);
+            if (!buf_.empty()) {
+                if (candidatesCurrent_ &&
+                    windowStart_ + pageSize() < (int)cands_.size()) {
+                    windowStart_ += pageSize();
+                    selected_ = windowStart_;
+                    updateUI(*ic);
+                }
                 handled = true;
             }
         }
@@ -839,11 +854,14 @@ void WeTypeEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
                 handled = true;
             }
         }
-        // 数字选词(全局序号 = 页首 + 数字, 每页 5 个)
-        else if (sym >= FcitxKey_1 && sym <= FcitxKey_9) {
-            int ordinal = static_cast<int>(sym - FcitxKey_1);
-            int idx = windowStart_ + ordinal;
-            if (ordinal < COMPACT_PAGE_SIZE && candidatesCurrent_ && !cands_.empty() && idx < (int)cands_.size()) {
+        // 数字选词(全局序号 = 页首 + 数字, 0 选第 10 个)
+        else if ((sym >= FcitxKey_1 && sym <= FcitxKey_9) ||
+                 (sym == FcitxKey_0 && pageSize() >= 10)) {
+            const int ordinal = (sym == FcitxKey_0) ? 9
+                              : static_cast<int>(sym - FcitxKey_1);
+            const int idx = windowStart_ + ordinal;
+            if (ordinal < pageSize() && candidatesCurrent_ && !cands_.empty() &&
+                idx < (int)cands_.size()) {
                 commitCandidate(ic, idx);
                 handled = true;
             }
