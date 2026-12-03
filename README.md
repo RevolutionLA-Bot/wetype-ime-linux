@@ -1,5 +1,7 @@
 # WeType Linux
 
+> 同步维护于 [GitCode](https://gitcode.com/LLLAAAAA/wetype-ime-linux) 与 [GitHub](https://github.com/RevolutionLA-Bot/wetype-ime-linux)，两边内容保持一致，欢迎在任一平台提 Issue / PR。
+
 在 Linux 上通过 Fcitx 5 使用微信输入法（WeType）引擎。引擎是 Android ARM64 版本，运行在 Android 自己的 C 运行时（AOSP bionic）上：x86_64 主机通过 QEMU user 模式运行，ARM64 主机原生运行，不需要 QEMU。
 
 > **非官方项目**，与腾讯无关，也未获其认可。WeType、微信输入法、微信是腾讯的商标。使用 WeType 引擎须遵守腾讯的相关条款。
