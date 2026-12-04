@@ -8,6 +8,18 @@
 
 本仓库和 AppImage 只包含本项目自己的代码，以及可再分发的运行时（取自 AOSP 系统镜像的 bionic；x86_64 版另含 QEMU），不包含任何 WeType 文件。安装时会从腾讯官方服务器下载 WeType 3.5.4 APK，校验 SHA-256 后在本机打补丁，思路类似 Minecraft 的 Paper。
 
+## 本仓库（fork）新增的内容
+
+在上游 [yu1745/wetype-ime-linux](https://github.com/yu1745/wetype-ime-linux) 的基础上，这个 fork 增加了：
+
+- **候选词英文释义**：拼音候选旁给出英文释义，打字时顺手记词；
+- **上下文智能标点**：按上下文自动选用全角/半角标点，逗号、句号、顿号更符合中文习惯；
+- **候选整页翻页**：每页候选数跟随 Fcitx5 全局设置，翻页行为更一致。
+
+![WeType 输入法候选窗口](assets/wetype-ime.png)
+
+上游问题请反馈给原作者；本 fork 的问题欢迎到 [Issues](https://github.com/RevolutionLA-Bot/wetype-ime-linux/issues) 提出。
+
 ## 功能与限制
 
 本项目只把微信输入法的 Android 引擎接入 Fcitx 5，**不是官方客户端的完整移植**。当前能力如下：
@@ -169,6 +181,14 @@ bash fcitx5-wetype/e2e/run_paging_e2e.sh 5
 - `harness/`：伪造 JNI 环境、驱动引擎的 ARM64 程序
 - `shim/`：`libandroid.so` 替身
 - `scripts/`：下载、补丁、构建、打包和测试脚本
+
+## 找得到我 / Find me
+
+刘昂（RevolutionLA）—— 做本地优先的 AI 工具、开源硬件和昇腾部署。这个项目在 [GitHub](https://github.com/RevolutionLA-Bot/wetype-ime-linux) 与 [GitCode](https://gitcode.com/LLLAAAAA/wetype-ime-linux) 同步维护。
+
+[GitHub 主页](https://github.com/RevolutionLA-Bot) · [GitCode 主页](https://gitcode.com/LLLAAAAA) · [个人站](https://revolutionla-bot.github.io/) · 公众号《理工男的内心骄傲》
+
+有问题请开 Issue；想聊聊合作，欢迎邮件 [liuang0307@foxmail.com](mailto:liuang0307@foxmail.com)。
 
 ## 许可证
 
